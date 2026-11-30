@@ -8,8 +8,6 @@ const config = require('../config');
 
 const bot = new Telegraf(config.BOT_TOKEN);
 const TEMP = os.tmpdir();
-
-// Waktu mulai instance (untuk uptime di serverless)
 const START_TIME = Date.now();
 
 function isOwner(userId) {
@@ -30,57 +28,71 @@ function formatUptime(ms) {
   return parts.join(' ');
 }
 
-/**
- * Cek apakah user sudah join channel wajib.
- * Owner selalu lolos.
- */
 async function checkJoined(ctx) {
   if (isOwner(ctx.from.id)) return true;
-
   const channel = config.CHANNEL_ID;
-  if (!channel || channel === '@your_channel') {
-    // Jika belum di-set, anggap sudah join (biar bot tetap bisa dipakai)
-    return true;
-  }
-
+  if (!channel || channel === '@your_channel') return true;
   try {
     const member = await ctx.telegram.getChatMember(channel, ctx.from.id);
-    const status = member.status;
-    return ['creator', 'administrator', 'member', 'restricted'].includes(status);
+    return ['creator', 'administrator', 'member', 'restricted'].includes(member.status);
   } catch (e) {
-    // Bot mungkin belum jadi admin di channel → biarkan lewat agar tidak lock total
-    console.warn('checkJoined error:', e.message);
     return true;
   }
 }
 
 async function forceJoinMessage(ctx) {
   const text =
-    `🚫 <b>Akses Ditolak</b>\n\n` +
-    `join dulu tolol enak ae lu bangsat.\n\n` +
-    `pencet kalo dah join, tekan /start lagi.`;
-
+    `🚫 <b>JOIN CHANNEL KEY GANTENG DULU</b>\n\n` +
+    `BOT FREE APA SALAH NYA DUKUNG OWNER DENGAN JOIN CHANEL NYA.\n\n` +
+    `KALO UDAH, PENCET /START LAGI.`;
   const keyboard = Markup.inlineKeyboard([
-    [Markup.button.url('😘CHANEL KEY GANTENG', config.CHANNEL_URL)],
-    [Markup.button.callback('✌PENCET SINI KALO DAH JOIN SAYANG', 'check_join')],
+    [Markup.button.url('📢JOIN CHANEL OWNER', config.CHANNEL_URL)],
+    [Markup.button.callback('✅ CEK JOIN', 'check_join')],
   ]);
-
-  try {
-    await ctx.reply(text, { parse_mode: 'HTML', ...keyboard });
-  } catch (e) {
-    await ctx.reply(text, { parse_mode: 'HTML' });
-  }
+  await ctx.reply(text, { parse_mode: 'HTML', ...keyboard }).catch(() => {});
 }
 
-/**
- * Upload ke Catbox dengan header yang lebih mirip browser
- * untuk mengurangi kemungkinan 412 dari filter IP datacenter.
- */
+/** Upload ke Litterbox (lebih stabil dari Vercel) */
+async function uploadToLitterbox(filePath, fileName, time = '72h') {
+  const form = new FormData();
+  form.append('reqtype', 'fileupload');
+  form.append('time', time);
+  form.append('fileToUpload', fs.createReadStream(filePath), {
+    filename: fileName || 'file',
+    contentType: 'application/octet-stream',
+  });
+
+  const res = await axios.post(
+    'https://litterbox.catbox.moe/resources/internals/api.php',
+    form,
+    {
+      headers: {
+        ...form.getHeaders(),
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      },
+      maxContentLength: Infinity,
+      maxBodyLength: Infinity,
+      timeout: 120000,
+      validateStatus: () => true,
+    }
+  );
+
+  if (res.status !== 200) {
+    throw new Error(`Litterbox HTTP ${res.status}`);
+  }
+  const result = String(res.data || '').trim();
+  if (!result.startsWith('https://')) {
+    throw new Error(result || 'Litterbox gagal');
+  }
+  return result;
+}
+
+/** Upload ke Catbox */
 async function uploadToCatbox(filePath, fileName) {
   const form = new FormData();
   form.append('reqtype', 'fileupload');
   form.append('fileToUpload', fs.createReadStream(filePath), {
-    filename: fileName || path.basename(filePath),
+    filename: fileName || 'file',
     contentType: 'application/octet-stream',
   });
   if (config.USERHASH) form.append('userhash', config.USERHASH);
@@ -89,7 +101,6 @@ async function uploadToCatbox(filePath, fileName) {
     headers: {
       ...form.getHeaders(),
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'Accept': '*/*',
       'Origin': 'https://catbox.moe',
       'Referer': 'https://catbox.moe/',
     },
@@ -99,57 +110,29 @@ async function uploadToCatbox(filePath, fileName) {
     validateStatus: () => true,
   });
 
-  if (res.status === 412) {
-    throw new Error('412 Precondition Failed');
-  }
   if (res.status !== 200) {
-    throw new Error(`HTTP ${res.status}: ${String(res.data || '').slice(0, 100)}`);
+    throw new Error(`Catbox HTTP ${res.status}`);
   }
-
   const result = String(res.data || '').trim();
   if (!result.startsWith('https://')) {
-    throw new Error(result || 'Upload gagal ke Catbox');
+    throw new Error(result || 'Catbox gagal');
   }
   return result;
 }
 
-/**
- * Fallback Litterbox (temporary, max 1GB)
- */
-async function uploadToLitterbox(filePath, fileName, time = '72h') {
-  const form = new FormData();
-  form.append('reqtype', 'fileupload');
-  form.append('time', time);
-  form.append('fileToUpload', fs.createReadStream(filePath), {
-    filename: fileName || path.basename(filePath),
-    contentType: 'application/octet-stream',
-  });
-
-  const res = await axios.post('https://litterbox.catbox.moe/resources/internals/api.php', form, {
-    headers: {
-      ...form.getHeaders(),
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'Accept': '*/*',
-    },
-    maxContentLength: Infinity,
-    maxBodyLength: Infinity,
-    timeout: 120000,
-  });
-
-  const result = String(res.data || '').trim();
-  if (!result.startsWith('https://')) {
-    throw new Error(result || 'Upload gagal ke Litterbox');
-  }
-  return result;
-}
-
+/** Coba Litterbox dulu, kalau gagal pakai Catbox */
 async function smartUpload(filePath, fileName) {
   try {
-    return { url: await uploadToCatbox(filePath, fileName), service: 'Catbox' };
-  } catch (err) {
-    console.warn('Catbox gagal → fallback Litterbox:', err.message);
     const url = await uploadToLitterbox(filePath, fileName, '72h');
-    return { url, service: 'Litterbox (72h)' };
+    return { url, service: 'Litterbox (72 jam)' };
+  } catch (e1) {
+    console.warn('Litterbox gagal:', e1.message);
+    try {
+      const url = await uploadToCatbox(filePath, fileName);
+      return { url, service: 'Catbox' };
+    } catch (e2) {
+      throw new Error(`Gagal upload.\nLitterbox: ${e1.message}\nCatbox: ${e2.message}`);
+    }
   }
 }
 
@@ -177,7 +160,6 @@ function notifyOwner(ctx, url, info, service) {
     `📦 ${size}\n` +
     `☁️ ${service}\n` +
     `🔗 ${url}`;
-
   for (const id of config.OWNER_ID) {
     if (Number(id) === Number(ctx.from?.id)) continue;
     ctx.telegram.sendMessage(id, text, { parse_mode: 'HTML' }).catch(() => {});
@@ -208,12 +190,12 @@ bot.start(async (ctx) => {
     `━━━━━━━━━━━━━━━━\n\n` +
     `Kirim <b>foto | video | dokumen</b> ke bot gw\n` +
     `nanti otomatis dapat link catbox meki.\n\n` +
-    `📌 LIAT ANJING MENTOK NYA BERAPA: <b>200 MB</b>`;
+    `📌 <b>LIAT ANJING MENTOK NYA BERAPA: 200 MB</b>`;
 
   const keyboard = Markup.inlineKeyboard([
     [
-      Markup.button.url('📢 Channel', config.CHANNEL_URL),
-      Markup.button.url('👑 Owner', config.OWNER_URL),
+      Markup.button.url('📢 CHANEL OWNER', config.CHANNEL_URL),
+      Markup.button.url('👑 OWNER BOT', config.OWNER_URL),
     ],
   ]);
 
@@ -229,16 +211,14 @@ bot.start(async (ctx) => {
 });
 
 bot.help((ctx) => {
-  ctx.reply('lu upload apa yang lu mau nanti jadi link catbox.');
+  ctx.reply('Cukup kirim file ke bot ini, nanti langsung dapat link-nya.');
 });
 
-// Tombol "Saya Sudah Join"
 bot.action('check_join', async (ctx) => {
   await ctx.answerCbQuery();
   const joined = await checkJoined(ctx);
   if (joined) {
     await ctx.deleteMessage().catch(() => {});
-    // Kirim ulang pesan start
     const user = ctx.from;
     const name = [user.first_name, user.last_name].filter(Boolean).join(' ') || 'User';
     const username = user.username ? `@${user.username}` : '-';
@@ -258,21 +238,16 @@ bot.action('check_join', async (ctx) => {
       `━━━━━━━━━━━━━━━━\n\n` +
       `Kirim <b>foto | video | dokumen</b> ke bot gw\n` +
       `nanti otomatis dapat link catbox meki.\n\n` +
-      `📌 LIAT ANJING MENTOK NYA BERAPA: <b>200 MB</b>`;
+      `📌 <b>LIAT ANJING MENTOK NYA BERAPA: 200 MB</b>`;
 
     const keyboard = Markup.inlineKeyboard([
       [
-        Markup.button.url('📢 Channel', config.CHANNEL_URL),
-        Markup.button.url('👑 Owner', config.OWNER_URL),
+        Markup.button.url('📢 CHANEL OWNER', config.CHANNEL_URL),
+        Markup.button.url('👑 OWNER BOT', config.OWNER_URL),
       ],
     ]);
-
     try {
-      await ctx.replyWithPhoto(config.START_PHOTO, {
-        caption,
-        parse_mode: 'HTML',
-        ...keyboard,
-      });
+      await ctx.replyWithPhoto(config.START_PHOTO, { caption, parse_mode: 'HTML', ...keyboard });
     } catch (e) {
       await ctx.reply(caption, { parse_mode: 'HTML', ...keyboard });
     }
@@ -283,7 +258,6 @@ bot.action('check_join', async (ctx) => {
 
 // ====================== Upload handler ======================
 bot.on(['photo', 'video', 'document', 'audio', 'voice', 'animation', 'sticker'], async (ctx) => {
-  // Force join dulu
   const joined = await checkJoined(ctx);
   if (!joined) return forceJoinMessage(ctx);
 
@@ -292,18 +266,19 @@ bot.on(['photo', 'video', 'document', 'audio', 'voice', 'animation', 'sticker'],
 
   try {
     const info = getFile(ctx.message);
-    if (!info) return ctx.reply('❌ lu ngirim apa memek bokep?.');
-    if (info.size > config.MAX_FILE_SIZE) return ctx.reply('❌ woy tolol liat batas nya memek.\nMaksimal 200 MB.');
+    if (!info) return ctx.reply('❌ Jenis file tidak didukung.');
+    if (info.size > config.MAX_FILE_SIZE) return ctx.reply('❌ File terlalu besar.\nMaksimal 200 MB.');
 
-    statusMsg = await ctx.reply('⏳ UPLOAD KE SERVER KEY.......');
+    statusMsg = await ctx.reply('⏳ Sedang memproses...');
 
     const fileLink = await ctx.telegram.getFileLink(info.id);
-    filePath = path.join(TEMP, info.name);
+    const safeName = (info.name || 'file').replace(/[^\w.\-() ]+/g, '_').slice(0, 80);
+    filePath = path.join(TEMP, `\( {Date.now()}_ \){safeName}`);
 
     const res = await axios({
       url: fileLink.href,
       responseType: 'stream',
-      timeout: 60000,
+      timeout: 90000,
     });
 
     const writer = fs.createWriteStream(filePath);
@@ -313,7 +288,7 @@ bot.on(['photo', 'video', 'document', 'audio', 'voice', 'animation', 'sticker'],
       writer.on('error', reject);
     });
 
-    const { url, service } = await smartUpload(filePath, info.name);
+    const { url, service } = await smartUpload(filePath, safeName);
     try { fs.unlinkSync(filePath); } catch (e) {}
     filePath = null;
 
@@ -323,7 +298,7 @@ bot.on(['photo', 'video', 'document', 'audio', 'voice', 'animation', 'sticker'],
       ctx.chat.id,
       statusMsg.message_id,
       null,
-      `✅ <b>selesai ni upload nya</b>\n\n` +
+      `✅ <b>Upload Berhasil</b>\n\n` +
       `📁 ${info.type}\n` +
       `📦 ${sizeText}\n` +
       `☁️ ${service}\n\n` +
@@ -341,7 +316,7 @@ bot.on(['photo', 'video', 'document', 'audio', 'voice', 'animation', 'sticker'],
 
   } catch (err) {
     if (filePath) try { fs.unlinkSync(filePath); } catch (e) {}
-    const msg = `❌ gagal upload\n<code>${err.message}</code>`;
+    const msg = `❌ <b>gagal upload</b>\n<code>${(err.message || 'Unknown error').slice(0, 200)}</code>`;
     if (statusMsg) {
       try {
         await ctx.telegram.editMessageText(ctx.chat.id, statusMsg.message_id, null, msg, { parse_mode: 'HTML' });
