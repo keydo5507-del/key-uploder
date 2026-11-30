@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Key Uploader</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #05070f;
+      --card: rgba(15, 20, 35, 0.72);
+      --border: rgba(255,255,255,0.09);
+      --p1: #a855f7;
+      --p2: #6366f1;
+      --p3: #22d3ee;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --ok: #34d399;
+      --err: #f87171;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      overflow-x: hidden;
+    }
+
+    .bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 80% 55% at 50% -15%, rgba(168,85,247,.32), transparent 55%),
+        radial-gradient(ellipse 45% 40% at 100% 100%, rgba(34,211,238,.12), transparent 50%),
+        radial-gradient(ellipse 40% 35% at 0% 80%, rgba(99,102,241,.14), transparent 50%);
+    }
+
+    .orb {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(60px);
+      opacity: .45;
+      pointer-events: none;
+      z-index: 0;
+      animation: float 12s ease-in-out infinite;
+    }
+    .orb.a { width: 280px; height: 280px; background: #a855f7; top: -80px; left: -60px; }
+    .orb.b { width: 220px; height: 220px; background: #22d3ee; bottom: -40px; right: -40px; animation-delay: -4s; }
+
+    .wrap {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 420px;
+    }
+
+    .brand {
+      text-align: center;
+      margin-bottom: 26px;
+      animation: up .55s ease both;
+    }
+
+    .logo {
+      width: 64px; height: 64px;
+      margin: 0 auto 14px;
+      border-radius: 20px;
+      background: linear-gradient(135deg, var(--p1), var(--p2), var(--p3));
+      display: grid; place-items: center;
+      font-size: 28px;
+      box-shadow: 0 14px 40px rgba(168,85,247,.45);
+      animation: glow 3.2s ease-in-out infinite;
+    }
+
+    h1 {
+      font-size: 1.65rem;
+      font-weight: 800;
+      letter-spacing: -.04em;
+      background: linear-gradient(90deg, #fff, #c4b5fd);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .sub { color: var(--muted); font-size: .92rem; margin-top: 6px; }
+
+    .card {
+      background: var(--card);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 26px;
+      box-shadow: 0 30px 60px rgba(0,0,0,.5);
+      animation: up .6s ease .06s both;
+    }
+
+    .drop {
+      border: 1.5px dashed rgba(168,85,247,.45);
+      border-radius: 18px;
+      padding: 38px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: .25s;
+      background: linear-gradient(180deg, rgba(168,85,247,.07), transparent);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .drop::before {
+      content: '';
+      position: absolute; inset: 0;
+      background: linear-gradient(120deg, transparent, rgba(255,255,255,.06), transparent);
+      transform: translateX(-120%);
+      transition: transform .6s;
+    }
+    .drop:hover::before { transform: translateX(120%); }
+
+    .drop:hover, .drop.over {
+      border-color: var(--p1);
+      background: rgba(168,85,247,.12);
+      transform: translateY(-2px);
+      box-shadow: 0 12px 30px rgba(168,85,247,.18);
+    }
+
+    .drop svg {
+      width: 48px; height: 48px;
+      color: var(--p1);
+      margin-bottom: 12px;
+      transition: .25s;
+    }
+    .drop:hover svg { transform: translateY(-4px) scale(1.05); }
+
+    .drop h3 { font-size: 1rem; font-weight: 700; margin-bottom: 4px; }
+    .drop p { color: var(--muted); font-size: .84rem; }
+
+    #file { display: none; }
+
+    .meta {
+      display: none;
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(255,255,255,.04);
+      border: 1px solid var(--border);
+      font-size: .86rem;
+      color: #ddd6fe;
+      gap: 10px;
+      align-items: center;
+      animation: up .3s ease;
+    }
+    .meta.show { display: flex; }
+
+    .btn {
+      margin-top: 16px;
+      width: 100%;
+      padding: 15px;
+      border: 0;
+      border-radius: 14px;
+      background: linear-gradient(135deg, var(--p1), var(--p2));
+      color: #fff;
+      font-size: .95rem;
+      font-weight: 700;
+      cursor: pointer;
+      font-family: inherit;
+      transition: .22s;
+      box-shadow: 0 8px 24px rgba(168,85,247,.3);
+    }
+    .btn:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 32px rgba(168,85,247,.45);
+    }
+    .btn:disabled { opacity: .5; cursor: not-allowed; transform: none; box-shadow: none; }
+
+    .prog {
+      display: none;
+      margin-top: 14px;
+      height: 6px;
+      background: rgba(255,255,255,.08);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .prog.show { display: block; }
+    .bar {
+      height: 100%;
+      width: 0%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, var(--p1), var(--p2), var(--p3));
+      background-size: 200% 100%;
+      transition: width .4s ease;
+      animation: shine 1.4s linear infinite;
+    }
+
+    .ok {
+      display: none;
+      margin-top: 16px;
+      padding: 16px;
+      border-radius: 16px;
+      background: rgba(52,211,153,.1);
+      border: 1px solid rgba(52,211,153,.28);
+      animation: up .35s ease;
+    }
+    .ok.show { display: block; }
+    .ok-title { color: var(--ok); font-weight: 700; font-size: .9rem; margin-bottom: 10px; }
+    .ok a {
+      display: block;
+      background: rgba(0,0,0,.28);
+      padding: 12px;
+      border-radius: 12px;
+      word-break: break-all;
+      font-size: .84rem;
+      color: #6ee7b7;
+      text-decoration: none;
+      line-height: 1.45;
+    }
+    .acts { display: flex; gap: 8px; margin-top: 10px; }
+    .acts button {
+      flex: 1; padding: 11px; border-radius: 12px;
+      font-size: .84rem; font-weight: 600; cursor: pointer;
+      font-family: inherit; transition: .15s;
+    }
+    .b1 { border: 1px solid rgba(52,211,153,.4); background: transparent; color: #6ee7b7; }
+    .b1:hover { background: rgba(52,211,153,.12); }
+    .b2 { border: 0; background: rgba(52,211,153,.22); color: #6ee7b7; }
+    .b2:hover { background: rgba(52,211,153,.32); }
+
+    .err {
+      display: none;
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: rgba(248,113,113,.1);
+      border: 1px solid rgba(248,113,113,.28);
+      color: #fca5a5;
+      font-size: .88rem;
+      animation: shake .4s ease;
+    }
+    .err.show { display: block; }
+
+    .foot {
+      text-align: center;
+      margin-top: 20px;
+      color: var(--muted);
+      font-size: .78rem;
+      animation: up .65s ease .1s both;
+    }
+
+    @keyframes up {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes glow {
+      0%,100% { box-shadow: 0 14px 40px rgba(168,85,247,.4); }
+      50% { box-shadow: 0 14px 50px rgba(168,85,247,.65); }
+    }
+    @keyframes shine {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    @keyframes float {
+      0%,100% { transform: translateY(0); }
+      50% { transform: translateY(18px); }
+    }
+    @keyframes shake {
+      0%,100% { transform: translateX(0); }
+      25% { transform: translateX(-5px); }
+      75% { transform: translateX(5px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg"></div>
+  <div class="orb a"></div>
+  <div class="orb b"></div>
+
+  <div class="wrap">
+    <div class="brand">
+      <div class="logo">⚡</div>
+      <h1>Key Uploader</h1>
+      <p class="sub">Upload file • dapat link Catbox instan</p>
+    </div>
+
+    <div class="card">
+      <div class="drop" id="drop">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/>
+        </svg>
+        <h3>Klik atau tarik file</h3>
+        <p>Maksimal 200 MB • Semua jenis file</p>
+      </div>
+
+      <input type="file" id="file" />
+      <div class="meta" id="meta"><span>📎</span><span id="fname"></span></div>
+      <button class="btn" id="btn" disabled>Upload Sekarang</button>
+
+      <div class="prog" id="prog"><div class="bar" id="bar"></div></div>
+
+      <div class="ok" id="ok">
+        <div class="ok-title">✅ Upload Berhasil</div>
+        <a id="link" href="#" target="_blank" rel="noopener"></a>
+        <div class="acts">
+          <button class="b1" id="copy">Salin Link</button>
+          <button class="b2" id="open">Buka</button>
+        </div>
+      </div>
+
+      <div class="err" id="err"></div>
+    </div>
+
+    <p class="foot">Powered by Catbox</p>
+  </div>
+
+  <script>
+    const drop = document.getElementById('drop');
+    const input = document.getElementById('file');
+    const btn = document.getElementById('btn');
+    const meta = document.getElementById('meta');
+    const fname = document.getElementById('fname');
+    const prog = document.getElementById('prog');
+    const bar = document.getElementById('bar');
+    const ok = document.getElementById('ok');
+    const link = document.getElementById('link');
+    const copy = document.getElementById('copy');
+    const openBtn = document.getElementById('open');
+    const err = document.getElementById('err');
+    let selected = null;
+
+    drop.onclick = () => input.click();
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+    drop.ondragleave = () => drop.classList.remove('over');
+    drop.ondrop = e => {
+      e.preventDefault(); drop.classList.remove('over');
+      if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+    };
+    input.onchange = () => { if (input.files[0]) setFile(input.files[0]); };
+
+    function setFile(f) {
+      selected = f;
+      fname.textContent = `${f.name} (${(f.size/1024/1024).toFixed(2)} MB)`;
+      meta.classList.add('show');
+      btn.disabled = false;
+      ok.classList.remove('show');
+      err.classList.remove('show');
+    }
+
+    btn.onclick = async () => {
+      if (!selected) return;
+      btn.disabled = true;
+      btn.textContent = 'Mengupload...';
+      prog.classList.add('show');
+      bar.style.width = '18%';
+      ok.classList.remove('show');
+      err.classList.remove('show');
+
+      const fd = new FormData();
+      fd.append('file', selected);
+
+      try {
+        bar.style.width = '48%';
+        const res = await fetch('/api/upload', { method: 'POST', body: fd });
+        bar.style.width = '82%';
+        const data = await res.json();
+        bar.style.width = '100%';
+        if (!data.success) throw new Error(data.error || 'Upload gagal');
+        link.href = data.url;
+        link.textContent = data.url;
+        ok.classList.add('show');
+      } catch (e) {
+        err.textContent = '❌ ' + (e.message || 'Terjadi kesalahan');
+        err.classList.add('show');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Upload Sekarang';
+        setTimeout(() => { prog.classList.remove('show'); bar.style.width = '0%'; }, 450);
+      }
+    };
+
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(link.href);
+        copy.textContent = 'Tersalin!';
+        setTimeout(() => copy.textContent = 'Salin Link', 1300);
+      } catch { copy.textContent = 'Gagal'; }
+    };
+    openBtn.onclick = () => window.open(link.href, '_blank');
+  </script>
+</body>
+</html>
