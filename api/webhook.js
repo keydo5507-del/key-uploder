@@ -42,67 +42,26 @@ async function checkJoined(ctx) {
 
 async function forceJoinMessage(ctx) {
   const text =
-    `🚫 <b>JOIN CHANNEL KEY GANTENG DULU</b>\n\n` +
-    `BOT FREE APA SALAH NYA DUKUNG OWNER DENGAN JOIN CHANEL NYA.\n\n` +
-    `KALO UDAH, PENCET /START LAGI.`;
+    `🚫 <b>JOIN CHANEL OWNER DULU</b>\n\n` +
+    `SUPPORT OWNER BOT INI DENGAN JOIN CHANEL NYA\n\n` +
+    `SESUDAH JOIN, TEKAN /START LAGI.`;
   const keyboard = Markup.inlineKeyboard([
-    [Markup.button.url('📢JOIN CHANEL OWNER', config.CHANNEL_URL)],
-    [Markup.button.callback('✅ CEK JOIN', 'check_join')],
+    [Markup.button.url('📢 JOIN CHANEL OWNER', config.CHANNEL_URL)],
+    [Markup.button.callback('✅ CEK JOIN SAYA', 'check_join')],
   ]);
   await ctx.reply(text, { parse_mode: 'HTML', ...keyboard }).catch(() => {});
 }
 
-/** Upload ke Litterbox (lebih stabil dari Vercel) */
-async function uploadToLitterbox(filePath, fileName, time = '72h') {
+// ========== UPLOAD HOSTS ==========
+
+async function uploadTo0x0(filePath, fileName) {
   const form = new FormData();
-  form.append('reqtype', 'fileupload');
-  form.append('time', time);
-  form.append('fileToUpload', fs.createReadStream(filePath), {
-    filename: fileName || 'file',
-    contentType: 'application/octet-stream',
-  });
+  form.append('file', fs.createReadStream(filePath), fileName || 'file');
 
-  const res = await axios.post(
-    'https://litterbox.catbox.moe/resources/internals/api.php',
-    form,
-    {
-      headers: {
-        ...form.getHeaders(),
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      },
-      maxContentLength: Infinity,
-      maxBodyLength: Infinity,
-      timeout: 120000,
-      validateStatus: () => true,
-    }
-  );
-
-  if (res.status !== 200) {
-    throw new Error(`Litterbox HTTP ${res.status}`);
-  }
-  const result = String(res.data || '').trim();
-  if (!result.startsWith('https://')) {
-    throw new Error(result || 'Litterbox gagal');
-  }
-  return result;
-}
-
-/** Upload ke Catbox */
-async function uploadToCatbox(filePath, fileName) {
-  const form = new FormData();
-  form.append('reqtype', 'fileupload');
-  form.append('fileToUpload', fs.createReadStream(filePath), {
-    filename: fileName || 'file',
-    contentType: 'application/octet-stream',
-  });
-  if (config.USERHASH) form.append('userhash', config.USERHASH);
-
-  const res = await axios.post('https://catbox.moe/user/api.php', form, {
+  const res = await axios.post('https://0x0.st', form, {
     headers: {
       ...form.getHeaders(),
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'Origin': 'https://catbox.moe',
-      'Referer': 'https://catbox.moe/',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
     },
     maxContentLength: Infinity,
     maxBodyLength: Infinity,
@@ -110,30 +69,92 @@ async function uploadToCatbox(filePath, fileName) {
     validateStatus: () => true,
   });
 
-  if (res.status !== 200) {
-    throw new Error(`Catbox HTTP ${res.status}`);
+  if (res.status !== 200) throw new Error(`0x0.st HTTP ${res.status}`);
+  const url = String(res.data || '').trim();
+  if (!url.startsWith('https://') && !url.startsWith('http://')) {
+    throw new Error(url || '0x0.st gagal');
   }
-  const result = String(res.data || '').trim();
-  if (!result.startsWith('https://')) {
-    throw new Error(result || 'Catbox gagal');
-  }
-  return result;
+  return url;
 }
 
-/** Coba Litterbox dulu, kalau gagal pakai Catbox */
-async function smartUpload(filePath, fileName) {
-  try {
-    const url = await uploadToLitterbox(filePath, fileName, '72h');
-    return { url, service: 'Litterbox (72 jam)' };
-  } catch (e1) {
-    console.warn('Litterbox gagal:', e1.message);
-    try {
-      const url = await uploadToCatbox(filePath, fileName);
-      return { url, service: 'Catbox' };
-    } catch (e2) {
-      throw new Error(`Gagal upload.\nLitterbox: ${e1.message}\nCatbox: ${e2.message}`);
-    }
+async function uploadToTmpfiles(filePath, fileName) {
+  const form = new FormData();
+  form.append('file', fs.createReadStream(filePath), fileName || 'file');
+
+  const res = await axios.post('https://tmpfiles.org/api/v1/upload', form, {
+    headers: {
+      ...form.getHeaders(),
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    },
+    maxContentLength: Infinity,
+    maxBodyLength: Infinity,
+    timeout: 120000,
+    validateStatus: () => true,
+  });
+
+  if (res.status !== 200) throw new Error(`tmpfiles HTTP ${res.status}`);
+  const data = res.data;
+  if (data?.status !== 'success' || !data?.data?.url) {
+    throw new Error(JSON.stringify(data) || 'tmpfiles gagal');
   }
+  let url = data.data.url;
+  url = url.replace('tmpfiles.org/', 'tmpfiles.org/dl/');
+  return url;
+}
+
+async function uploadToGofile(filePath, fileName) {
+  const serversRes = await axios.get('https://api.gofile.io/servers', { timeout: 15000 });
+  const servers = serversRes.data?.data?.servers;
+  if (!servers || !servers.length) throw new Error('GoFile no server');
+  const server = servers[0].name;
+
+  const form = new FormData();
+  form.append('file', fs.createReadStream(filePath), fileName || 'file');
+
+  const res = await axios.post(`https://${server}.gofile.io/contents/uploadfile`, form, {
+    headers: {
+      ...form.getHeaders(),
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+    },
+    maxContentLength: Infinity,
+    maxBodyLength: Infinity,
+    timeout: 120000,
+    validateStatus: () => true,
+  });
+
+  if (res.status !== 200) throw new Error(`GoFile HTTP ${res.status}`);
+  const data = res.data;
+  if (data?.status !== 'ok' || !data?.data?.downloadPage) {
+    throw new Error(JSON.stringify(data) || 'GoFile gagal');
+  }
+  return data.data.downloadPage;
+}
+
+async function smartUpload(filePath, fileName) {
+  const errors = [];
+
+  try {
+    const url = await uploadTo0x0(filePath, fileName);
+    return { url, service: '0x0.st' };
+  } catch (e) {
+    errors.push(`0x0.st: ${e.message}`);
+  }
+
+  try {
+    const url = await uploadToTmpfiles(filePath, fileName);
+    return { url, service: 'tmpfiles.org' };
+  } catch (e) {
+    errors.push(`tmpfiles: ${e.message}`);
+  }
+
+  try {
+    const url = await uploadToGofile(filePath, fileName);
+    return { url, service: 'GoFile' };
+  } catch (e) {
+    errors.push(`GoFile: ${e.message}`);
+  }
+
+  throw new Error('Semua host gagal:\n' + errors.join('\n'));
 }
 
 function getFile(msg) {
@@ -166,7 +187,6 @@ function notifyOwner(ctx, url, info, service) {
   }
 }
 
-// ====================== /start ======================
 bot.start(async (ctx) => {
   const joined = await checkJoined(ctx);
   if (!joined) return forceJoinMessage(ctx);
@@ -189,7 +209,7 @@ bot.start(async (ctx) => {
     `🖥 <b>Run di</b> : <code>${config.RUN_LOCATION}</code>\n` +
     `━━━━━━━━━━━━━━━━\n\n` +
     `Kirim <b>foto | video | dokumen</b> ke bot gw\n` +
-    `nanti otomatis dapat link catbox meki.\n\n` +
+    `nanti otomatis dapat link.\n\n` +
     `📌 <b>LIAT ANJING MENTOK NYA BERAPA: 200 MB</b>`;
 
   const keyboard = Markup.inlineKeyboard([
@@ -237,7 +257,7 @@ bot.action('check_join', async (ctx) => {
       `🖥 <b>Run di</b> : <code>${config.RUN_LOCATION}</code>\n` +
       `━━━━━━━━━━━━━━━━\n\n` +
       `Kirim <b>foto | video | dokumen</b> ke bot gw\n` +
-      `nanti otomatis dapat link catbox meki.\n\n` +
+      `nanti otomatis dapat link.\n\n` +
       `📌 <b>LIAT ANJING MENTOK NYA BERAPA: 200 MB</b>`;
 
     const keyboard = Markup.inlineKeyboard([
@@ -256,7 +276,6 @@ bot.action('check_join', async (ctx) => {
   }
 });
 
-// ====================== Upload handler ======================
 bot.on(['photo', 'video', 'document', 'audio', 'voice', 'animation', 'sticker'], async (ctx) => {
   const joined = await checkJoined(ctx);
   if (!joined) return forceJoinMessage(ctx);
@@ -269,7 +288,7 @@ bot.on(['photo', 'video', 'document', 'audio', 'voice', 'animation', 'sticker'],
     if (!info) return ctx.reply('❌ Jenis file tidak didukung.');
     if (info.size > config.MAX_FILE_SIZE) return ctx.reply('❌ File terlalu besar.\nMaksimal 200 MB.');
 
-    statusMsg = await ctx.reply('⏳ Sedang memproses...');
+    statusMsg = await ctx.reply('⏳ UPLOAD KE SERVER KEY.......');
 
     const fileLink = await ctx.telegram.getFileLink(info.id);
     const safeName = (info.name || 'file').replace(/[^\w.\-() ]+/g, '_').slice(0, 80);
@@ -316,7 +335,7 @@ bot.on(['photo', 'video', 'document', 'audio', 'voice', 'animation', 'sticker'],
 
   } catch (err) {
     if (filePath) try { fs.unlinkSync(filePath); } catch (e) {}
-    const msg = `❌ <b>gagal upload</b>\n<code>${(err.message || 'Unknown error').slice(0, 200)}</code>`;
+    const msg = `❌ <b>gagal upload</b>\n<code>${(err.message || 'Unknown error').slice(0, 300)}</code>`;
     if (statusMsg) {
       try {
         await ctx.telegram.editMessageText(ctx.chat.id, statusMsg.message_id, null, msg, { parse_mode: 'HTML' });
