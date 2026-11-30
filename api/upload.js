@@ -19,7 +19,7 @@ function parseMultipart(req) {
 
     busboy.on('file', (fieldname, file, info) => {
       const { filename, mimeType } = info;
-      const tmpName = `upload_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      const tmpName = `upload_\( {Date.now()}_ \){Math.random().toString(36).slice(2)}`;
       filePath = path.join(os.tmpdir(), tmpName);
       writeStream = fs.createWriteStream(filePath);
       file.pipe(writeStream);
@@ -46,10 +46,36 @@ function parseMultipart(req) {
   });
 }
 
-/**
- * Upload ke Catbox (permanent). 
- * Disertai header browser-like agar mengurangi kemungkinan 412 dari filter datacenter.
- */
+async function uploadToLitterbox(filePath, fileName, time = '72h') {
+  const form = new FormData();
+  form.append('reqtype', 'fileupload');
+  form.append('time', time);
+  form.append('fileToUpload', fs.createReadStream(filePath), {
+    filename: fileName,
+    contentType: 'application/octet-stream',
+  });
+
+  const res = await axios.post(
+    'https://litterbox.catbox.moe/resources/internals/api.php',
+    form,
+    {
+      headers: {
+        ...form.getHeaders(),
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      },
+      maxContentLength: Infinity,
+      maxBodyLength: Infinity,
+      timeout: 120000,
+      validateStatus: () => true,
+    }
+  );
+
+  if (res.status !== 200) throw new Error(`Litterbox HTTP ${res.status}`);
+  const result = String(res.data || '').trim();
+  if (!result.startsWith('https://')) throw new Error(result || 'Litterbox gagal');
+  return result;
+}
+
 async function uploadToCatbox(filePath, fileName) {
   const form = new FormData();
   form.append('reqtype', 'fileupload');
@@ -63,67 +89,27 @@ async function uploadToCatbox(filePath, fileName) {
     headers: {
       ...form.getHeaders(),
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'Accept': '*/*',
       'Origin': 'https://catbox.moe',
       'Referer': 'https://catbox.moe/',
     },
     maxContentLength: Infinity,
     maxBodyLength: Infinity,
     timeout: 120000,
-    validateStatus: () => true, // biar kita handle status sendiri
+    validateStatus: () => true,
   });
 
-  if (res.status === 412) {
-    throw new Error('412 Precondition Failed (Catbox memblokir IP datacenter). Mencoba Litterbox...');
-  }
-  if (res.status !== 200) {
-    throw new Error(`Catbox HTTP ${res.status}: ${String(res.data || '').slice(0, 120)}`);
-  }
-
+  if (res.status !== 200) throw new Error(`Catbox HTTP ${res.status}`);
   const result = String(res.data || '').trim();
-  if (!result.startsWith('https://')) {
-    throw new Error(result || 'Upload gagal ke Catbox');
-  }
-  return result;
-}
-
-/**
- * Fallback: Litterbox (temporary 1–72 jam, max 1GB)
- */
-async function uploadToLitterbox(filePath, fileName, time = '72h') {
-  const form = new FormData();
-  form.append('reqtype', 'fileupload');
-  form.append('time', time);
-  form.append('fileToUpload', fs.createReadStream(filePath), {
-    filename: fileName,
-    contentType: 'application/octet-stream',
-  });
-
-  const res = await axios.post('https://litterbox.catbox.moe/resources/internals/api.php', form, {
-    headers: {
-      ...form.getHeaders(),
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'Accept': '*/*',
-    },
-    maxContentLength: Infinity,
-    maxBodyLength: Infinity,
-    timeout: 120000,
-  });
-
-  const result = String(res.data || '').trim();
-  if (!result.startsWith('https://')) {
-    throw new Error(result || 'Upload gagal ke Litterbox');
-  }
+  if (!result.startsWith('https://')) throw new Error(result || 'Catbox gagal');
   return result;
 }
 
 async function smartUpload(filePath, fileName) {
   try {
-    return await uploadToCatbox(filePath, fileName);
-  } catch (err) {
-    // Fallback otomatis ke Litterbox jika Catbox gagal (terutama 412)
-    console.warn('Catbox gagal:', err.message);
     return await uploadToLitterbox(filePath, fileName, '72h');
+  } catch (e1) {
+    console.warn('Litterbox gagal:', e1.message);
+    return await uploadToCatbox(filePath, fileName);
   }
 }
 
@@ -133,7 +119,6 @@ async function notifyOwner(url, filename, size) {
     `📁 <code>${filename}</code>\n` +
     `📦 ${(size / 1024 / 1024).toFixed(2)} MB\n` +
     `🔗 ${url}`;
-
   for (const id of conf.OWNER_ID) {
     try {
       await axios.post(`https://api.telegram.org/bot${conf.BOT_TOKEN}/sendMessage`, {
